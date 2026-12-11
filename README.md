@@ -117,7 +117,9 @@ Tesseract and Poppler are needed for the preprocessing tools; full set-up is bel
    python src/openrouter_classifier.py path/to/page.png [--model openai/gpt-4o]
    ```
 
-   The key is read from `OPENROUTER_API_KEY`, in the environment or in `.env` at the repository root.
+   The image (PNG, JPEG or TIFF) is normalised the same way as the dataset slices (grayscale,
+   1024×1024, white padding, PNG) before it is sent. The key is read from `OPENROUTER_API_KEY`,
+   in the environment or in `.env` at the repository root.
 
 ## Security Notes
 
