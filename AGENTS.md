@@ -21,7 +21,7 @@ pytest --cov=src --cov=scripts --cov-report=term-missing
 # Run scripts (work from any directory)
 python archive/datasets/download_dataset.py
 python scripts/braintrust/braintrust_report.py
-python src/openrouter_classifier.py
+python src/openrouter_classifier.py path/to/page.png
 ```
 
 No linter, formatter, or typecheck is configured.

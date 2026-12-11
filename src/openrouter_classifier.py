@@ -3,15 +3,23 @@ OpenRouter Vision Model Document Classifier
 Sends only the document image to a vision-capable LLM for classification
 """
 
+import argparse
 import json
 import os
 import re
+import sys
+import tempfile
 from pathlib import Path
 from typing import Union
 import requests
+from PIL import Image
+
+if not __package__:  # run as a script (python src/openrouter_classifier.py): make `src` importable
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.constants import DOCUMENT_CLASSES
-from src.image_utils import encode_image_base64
+from src.env_utils import require_env
+from src.image_utils import encode_image_base64, resize_with_padding
 from src.openrouter_utils import OPENROUTER_API_URL, build_vision_messages
 from src.prompts import get_prompt
 
@@ -147,10 +155,44 @@ def classify_image(api_key: str, image_path: Path, model: str = "openai/gpt-4o")
     }
 
 
-if __name__ == "__main__":
-    API_KEY = os.environ.get("OPENROUTER_API_KEY", "your-api-key-here")
+PAGE_SIZE = (1024, 1024)
 
-    IMAGE_PATH = Path(r"c:\Users\grant\AMFAM\processed_balanced_dataset\images\advertisement_0000139610_page_0001.png")
 
-    result = classify_image(API_KEY, IMAGE_PATH)
+def main(argv: Union[list, None] = None) -> int:
+    """Classify one page image named on the command line and print the result as JSON.
+
+    Run from the repository root: ``python -m src.openrouter_classifier page.png``, or
+    ``python src/openrouter_classifier.py page.png`` from anywhere. The image is normalised
+    like the dataset slices (grayscale, 1024x1024, white padding, PNG) before it is sent,
+    so a standalone result matches what the eval runner sees. The API key comes from
+    ``OPENROUTER_API_KEY``, read from the environment or a ``.env`` file.
+    """
+    parser = argparse.ArgumentParser(
+        prog="python -m src.openrouter_classifier",
+        description="Classify one document page image with an OpenRouter vision model.",
+    )
+    parser.add_argument(
+        "image", type=Path,
+        help="path to a page image (PNG, JPEG or TIFF; the first page of a multi-page TIFF)",
+    )
+    parser.add_argument("--model", default="openai/gpt-4o", help="OpenRouter model id (default: %(default)s)")
+    args = parser.parse_args(argv)
+    if not args.image.is_file():
+        parser.error(f"image not found: {args.image}")
+    try:
+        with Image.open(args.image) as img:
+            page = resize_with_padding(img.convert("L"), PAGE_SIZE, fill=255)
+    except (OSError, ValueError) as exc:  # PIL.UnidentifiedImageError is an OSError
+        parser.error(f"cannot read image {args.image}: {exc}")
+
+    (api_key,) = require_env("OPENROUTER_API_KEY")
+    with tempfile.TemporaryDirectory() as tmp:
+        png_path = Path(tmp) / "page.png"
+        page.save(png_path, format="PNG")
+        result = classify_image(api_key, png_path, model=args.model)
     print(json.dumps(result, indent=2))
+    return 0 if result.get("status") == "success" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

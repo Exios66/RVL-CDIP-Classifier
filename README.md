@@ -1,6 +1,27 @@
-# Document Intelligence Pipeline with OpenRouter Vision Models
+# RVL-CDIP-Classifier: zero-training document classification with a vision LLM
 
-A Python toolkit for downloading the RVL-CDIP document image dataset, preprocessing pages, running exploratory data analysis, and classifying documents with vision models through OpenRouter.
+How far can an off-the-shelf vision model get at sorting scanned documents into the 16 [RVL-CDIP](https://adamharley.com/rvl-cdip/) classes (invoice, memo, letter, budget and so on) with no training at all, only a prompt, and what does it cost? This repository is the prompt-engineering study that answers that, plus the toolkit behind it.
+
+**Result:** prompt v11.8 on `qwen3.7-flash` through OpenRouter scored **82.6% exact match (925 of 1,120 images)** on a seeded, class-balanced slice of 70 images per class, at about $0.0004 per image. On an 800-image slice, the untuned v0 prompt scored 66.1% and v11.8 scored 83.1%, so the prompt work is worth about 17 points there.
+
+**Read the numbers with care.** The 99.4% on the 160-image slice is a tuning number: I read the misses on that slice and wrote rules for them. The 1,120-image slice shares at least 320 images with the 800-image slice, and its overlap with the tuning slice was not checked, so 82.6% is a better estimate than the tuning score, not a clean held-out test. Every run is logged in [`docs/experiments/experiment_log.md`](docs/experiments/experiment_log.md) (the 1,120-image run is `qwen3.7-flash_v11.8_reasoning_1600_balanced_1120`).
+
+- **Case study:** [exios66.github.io/resume/projects/rvl-cdip-classifier.html](https://exios66.github.io/resume/projects/rvl-cdip-classifier.html)
+- **Research site** (manuscript, methods, experiment logs, interactive tools): [hosted on Posit Connect Cloud](https://019fd440-9bbf-1a22-cf30-a36183d9c7d4.share.connect.posit.cloud/)
+- **Team:** Jack J. Burleson with co-author Grant Mooslin ([upstream repository](https://github.com/grantmooslin/AI-classification-rvl-cdip)), advised by Siddharth Suresh. Dataset: RVL-CDIP (Harley, Ufkes and Derpanis, 2015).
+
+## How it works
+
+The model gets a 1024×1024 grayscale page image and a long written prompt. The prompt names the 16 classes, then walks through an ordered list of checks so that a page is judged by what it does rather than what it is about. Each prompt version is kept, append-only, in [`src/prompts.py`](src/prompts.py) (29 registered versions, v0 to v19), and every version is scored the same way, so each change traces to a number.
+
+```bash
+pip install -r requirements-dev.txt                   # library, scripts and the test suite
+cp .env.example .env                                  # then set OPENROUTER_API_KEY
+python src/openrouter_classifier.py path/to/page.png  # classify one image
+python -m pytest -q                                   # tests
+```
+
+Tesseract and Poppler are needed for the preprocessing tools; full set-up is below.
 
 ## What's Included
 
@@ -93,8 +114,12 @@ A Python toolkit for downloading the RVL-CDIP document image dataset, preprocess
 6. **Classify a single image**
 
    ```bash
-   python src/openrouter_classifier.py
+   python src/openrouter_classifier.py path/to/page.png [--model openai/gpt-4o]
    ```
+
+   The image (PNG, JPEG or TIFF) is normalised the same way as the dataset slices (grayscale,
+   1024×1024, white padding, PNG) before it is sent. The key is read from `OPENROUTER_API_KEY`,
+   in the environment or in `.env` at the repository root.
 
 ## Security Notes
 

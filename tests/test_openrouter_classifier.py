@@ -179,3 +179,109 @@ class TestClassifyImage:
         mock_post.return_value = resp
         with pytest.raises(requests.exceptions.HTTPError):
             oc.classify_image("bad", tmp_path / "x.png")
+
+
+class TestMain:
+    """The command-line entry point used by the README quick start."""
+
+    @staticmethod
+    def _page(path, mode="RGB", size=(300, 200), fmt=None):
+        from PIL import Image
+
+        Image.new(mode, size, "red" if mode == "RGB" else 128).save(path, format=fmt)
+        return path
+
+    def test_classifies_the_image_given_on_the_command_line(self, tmp_path, monkeypatch, capsys):
+        image = self._page(tmp_path / "page.png")
+        monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+        fake = {"status": "success", "classification": "invoice"}
+        with patch.object(oc, "classify_image", return_value=fake) as classify:
+            assert oc.main([str(image), "--model", "some/model"]) == 0
+        assert classify.call_args.args[0] == "test-key"
+        assert classify.call_args.kwargs == {"model": "some/model"}
+        assert '"classification": "invoice"' in capsys.readouterr().out
+
+    @pytest.mark.parametrize("name,fmt", [("page.jpg", "JPEG"), ("page.tif", "TIFF"), ("page.png", "PNG")])
+    def test_sends_the_normalised_grayscale_1024_png(self, tmp_path, monkeypatch, name, fmt):
+        from PIL import Image
+
+        image = self._page(tmp_path / name, fmt=fmt)
+        monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+        seen = {}
+
+        def fake_classify(api_key, path, model):
+            with Image.open(path) as sent:
+                seen.update(format=sent.format, mode=sent.mode, size=sent.size,
+                            corner=sent.getpixel((0, 0)))
+            return {"status": "success"}
+
+        with patch.object(oc, "classify_image", side_effect=fake_classify):
+            oc.main([str(image)])
+        # Same normalisation as the dataset slices: grayscale, 1024x1024, white padding.
+        assert seen == {"format": "PNG", "mode": "L", "size": (1024, 1024), "corner": 255}
+
+    def test_reads_the_key_through_the_dotenv_loader(self, tmp_path, monkeypatch):
+        dotenv = pytest.importorskip("dotenv")
+        image = self._page(tmp_path / "page.png")
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+        def fake_load_dotenv(*args, **kwargs):
+            monkeypatch.setenv("OPENROUTER_API_KEY", "from-dotenv")
+            return True
+
+        monkeypatch.setattr(dotenv, "load_dotenv", fake_load_dotenv)
+        with patch.object(oc, "classify_image", return_value={"status": "success"}) as classify:
+            oc.main([str(image)])
+        assert classify.call_args.args[0] == "from-dotenv"
+
+    def test_missing_image_exits_with_a_usage_error(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+        with patch.object(oc, "classify_image") as classify, pytest.raises(SystemExit) as exc:
+            oc.main([str(tmp_path / "missing.png")])
+        assert exc.value.code == 2
+        classify.assert_not_called()
+
+    def test_unreadable_image_exits_with_a_usage_error(self, tmp_path, monkeypatch):
+        bad = tmp_path / "page.png"
+        bad.write_bytes(b"not an image")
+        monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+        with patch.object(oc, "classify_image") as classify, pytest.raises(SystemExit) as exc:
+            oc.main([str(bad)])
+        assert exc.value.code == 2
+        classify.assert_not_called()
+
+    def test_missing_key_exits_before_any_request(self, tmp_path, monkeypatch):
+        image = self._page(tmp_path / "page.png")
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+        # A developer's real .env at the repository root must not refill the key.
+        with patch("src.env_utils.load_dotenv_if_available"), \
+                patch.object(oc, "classify_image") as classify, pytest.raises(SystemExit) as exc:
+            oc.main([str(image)])
+        assert exc.value.code == 1
+        classify.assert_not_called()
+
+    def test_runs_as_a_module_from_the_repository_root(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        done = subprocess.run(
+            [sys.executable, "-m", "src.openrouter_classifier", "--help"],
+            cwd=root, capture_output=True, text=True, timeout=60,
+        )
+        assert done.returncode == 0, done.stderr
+        assert "image" in done.stdout
+
+    def test_runs_as_a_script_from_another_directory(self, tmp_path):
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        script = Path(__file__).resolve().parents[1] / "src" / "openrouter_classifier.py"
+        done = subprocess.run(
+            [sys.executable, str(script), "--help"],
+            cwd=tmp_path, capture_output=True, text=True, timeout=60,
+        )
+        assert done.returncode == 0, done.stderr
+        assert "image" in done.stdout
