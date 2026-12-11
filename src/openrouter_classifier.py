@@ -3,14 +3,20 @@ OpenRouter Vision Model Document Classifier
 Sends only the document image to a vision-capable LLM for classification
 """
 
+import argparse
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Union
 import requests
 
+if not __package__:  # run as a script (python src/openrouter_classifier.py): make `src` importable
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from src.constants import DOCUMENT_CLASSES
+from src.env_utils import require_env
 from src.image_utils import encode_image_base64
 from src.openrouter_utils import OPENROUTER_API_URL, build_vision_messages
 from src.prompts import get_prompt
@@ -147,10 +153,27 @@ def classify_image(api_key: str, image_path: Path, model: str = "openai/gpt-4o")
     }
 
 
-if __name__ == "__main__":
-    API_KEY = os.environ.get("OPENROUTER_API_KEY", "your-api-key-here")
+def main(argv: Union[list, None] = None) -> int:
+    """Classify one page image named on the command line and print the result as JSON.
 
-    IMAGE_PATH = Path(r"c:\Users\grant\AMFAM\processed_balanced_dataset\images\advertisement_0000139610_page_0001.png")
+    Run from the repository root: ``python -m src.openrouter_classifier page.png``.
+    The API key comes from ``OPENROUTER_API_KEY``, read from the environment or a ``.env`` file.
+    """
+    parser = argparse.ArgumentParser(
+        prog="python -m src.openrouter_classifier",
+        description="Classify one document page image with an OpenRouter vision model.",
+    )
+    parser.add_argument("image", type=Path, help="path to a page image (PNG, JPEG or TIFF)")
+    parser.add_argument("--model", default="openai/gpt-4o", help="OpenRouter model id (default: %(default)s)")
+    args = parser.parse_args(argv)
+    if not args.image.is_file():
+        parser.error(f"image not found: {args.image}")
 
-    result = classify_image(API_KEY, IMAGE_PATH)
+    (api_key,) = require_env("OPENROUTER_API_KEY")
+    result = classify_image(api_key, args.image, model=args.model)
     print(json.dumps(result, indent=2))
+    return 0 if result.get("status") == "success" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -15,10 +15,10 @@ How far can an off-the-shelf vision model get at sorting scanned documents into 
 The model gets a 1024×1024 grayscale page image and a long written prompt. The prompt names the 16 classes, then walks through an ordered list of checks so that a page is judged by what it does rather than what it is about. Each prompt version is kept, append-only, in [`src/prompts.py`](src/prompts.py) (29 registered versions, v0 to v19), and every version is scored the same way, so each change traces to a number.
 
 ```bash
-pip install -r requirements-dev.txt              # library, scripts and the test suite
-cp .env.example .env                             # then set OPENROUTER_API_KEY
-python src/openrouter_classifier.py              # classify one image
-python -m pytest -q                              # tests
+pip install -r requirements-dev.txt                   # library, scripts and the test suite
+cp .env.example .env                                  # then set OPENROUTER_API_KEY
+python src/openrouter_classifier.py path/to/page.png  # classify one image
+python -m pytest -q                                   # tests
 ```
 
 Tesseract and Poppler are needed for the preprocessing tools; full set-up is below.
@@ -114,8 +114,10 @@ Tesseract and Poppler are needed for the preprocessing tools; full set-up is bel
 6. **Classify a single image**
 
    ```bash
-   python src/openrouter_classifier.py
+   python src/openrouter_classifier.py path/to/page.png [--model openai/gpt-4o]
    ```
+
+   The key is read from `OPENROUTER_API_KEY`, in the environment or in `.env` at the repository root.
 
 ## Security Notes
 
